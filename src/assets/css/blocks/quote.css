@@ -29,6 +29,6 @@
 .quote__caption {
   margin-block-start: var(--space-s);
   text-align: end;
-  font-size: var(--size-step--1);
+  font-size: var(--size-step-3);
   color: var(--color-text-muted);
 }
