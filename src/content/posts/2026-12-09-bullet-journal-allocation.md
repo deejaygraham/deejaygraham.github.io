@@ -1,3 +1,8 @@
+---
+title: Notebook Allocation
+tags: [python, code]
+---
+
 I use the [bullet journal](https://bulletjournal.com/) for work and want to start a new one for 2027. I would like to know how many pages I will have for each month once I have allocated the pages at the start and allowed 
 for a double page spread for the start of each month. I thought this might be a good candidate for a python script that can take in the number of pages a book contains and the duration the journal is anticipated to 
 contain (in months), it can subtract the fixed number of required pages then give a page number break down of where each month should start with a double-page spread on the left and right pages. E.g. Index on page 3, 
