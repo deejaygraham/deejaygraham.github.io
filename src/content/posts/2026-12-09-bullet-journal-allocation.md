@@ -174,3 +174,88 @@ Running this, I used the official bullet journal which contains 206 blank pages.
 ```bash
 python bullet_journal_planner.py --pages 206 --year 2027 --month 1 --months 12
 ```
+
+Sample output:
+
+```bash
+
+Notebook: 1-206; setup: 1-11 (symbols 2, index 4-7, future log 8-11)
+Every week has one review page; monthly spreads start on even pages.
+
+January 2027: monthly spread 12-13, 21 weekdays, 8 notes pages
+  01 Jan-03 Jan (1 weekdays): notes 14; review 15
+  04 Jan-10 Jan (5 weekdays): notes 16; review 17
+  11 Jan-17 Jan (5 weekdays): notes 18-19; review 20
+  18 Jan-24 Jan (5 weekdays): notes 21-22; review 23
+  25 Jan-31 Jan (5 weekdays): notes 24-25; review 26
+  Alignment/extra notes: 27
+February 2027: monthly spread 28-29, 20 weekdays, 8 notes pages
+  01 Feb-07 Feb (5 weekdays): notes 30-31; review 32
+  08 Feb-14 Feb (5 weekdays): notes 33-34; review 35
+  15 Feb-21 Feb (5 weekdays): notes 36-37; review 38
+  22 Feb-28 Feb (5 weekdays): notes 39-40; review 41
+March 2027: monthly spread 42-43, 23 weekdays, 9 notes pages
+  01 Mar-07 Mar (5 weekdays): notes 44-45; review 46
+  08 Mar-14 Mar (5 weekdays): notes 47-48; review 49
+  15 Mar-21 Mar (5 weekdays): notes 50-51; review 52
+  22 Mar-28 Mar (5 weekdays): notes 53-54; review 55
+  29 Mar-31 Mar (3 weekdays): notes 56; review 57
+April 2027: monthly spread 58-59, 22 weekdays, 9 notes pages
+  01 Apr-04 Apr (2 weekdays): notes 60; review 61
+  05 Apr-11 Apr (5 weekdays): notes 62-63; review 64
+  12 Apr-18 Apr (5 weekdays): notes 65-66; review 67
+  19 Apr-25 Apr (5 weekdays): notes 68-69; review 70
+  26 Apr-30 Apr (5 weekdays): notes 71-72; review 73
+May 2027: monthly spread 74-75, 21 weekdays, 9 notes pages
+  03 May-09 May (5 weekdays): notes 76-77; review 78
+  10 May-16 May (5 weekdays): notes 79-80; review 81
+  17 May-23 May (5 weekdays): notes 82-83; review 84
+  24 May-30 May (5 weekdays): notes 85-86; review 87
+  31 May-31 May (1 weekdays): notes 88; review 89
+June 2027: monthly spread 90-91, 22 weekdays, 9 notes pages
+  01 Jun-06 Jun (4 weekdays): notes 92-93; review 94
+  07 Jun-13 Jun (5 weekdays): notes 95-96; review 97
+  14 Jun-20 Jun (5 weekdays): notes 98-99; review 100
+  21 Jun-27 Jun (5 weekdays): notes 101-102; review 103
+  28 Jun-30 Jun (3 weekdays): notes 104; review 105
+July 2027: monthly spread 106-107, 22 weekdays, 9 notes pages
+  01 Jul-04 Jul (2 weekdays): notes 108; review 109
+  05 Jul-11 Jul (5 weekdays): notes 110-111; review 112
+  12 Jul-18 Jul (5 weekdays): notes 113-114; review 115
+  19 Jul-25 Jul (5 weekdays): notes 116-117; review 118
+  26 Jul-31 Jul (5 weekdays): notes 119-120; review 121
+August 2027: monthly spread 122-123, 22 weekdays, 9 notes pages
+  02 Aug-08 Aug (5 weekdays): notes 124-125; review 126
+  09 Aug-15 Aug (5 weekdays): notes 127-128; review 129
+  16 Aug-22 Aug (5 weekdays): notes 130-131; review 132
+  23 Aug-29 Aug (5 weekdays): notes 133-134; review 135
+  30 Aug-31 Aug (2 weekdays): notes 136; review 137
+September 2027: monthly spread 138-139, 22 weekdays, 9 notes pages
+  01 Sep-05 Sep (3 weekdays): notes 140; review 141
+  06 Sep-12 Sep (5 weekdays): notes 142-143; review 144
+  13 Sep-19 Sep (5 weekdays): notes 145-146; review 147
+  20 Sep-26 Sep (5 weekdays): notes 148-149; review 150
+  27 Sep-30 Sep (4 weekdays): notes 151-152; review 153
+October 2027: monthly spread 154-155, 21 weekdays, 9 notes pages
+  01 Oct-03 Oct (1 weekdays): notes 156; review 157
+  04 Oct-10 Oct (5 weekdays): notes 158-159; review 160
+  11 Oct-17 Oct (5 weekdays): notes 161-162; review 163
+  18 Oct-24 Oct (5 weekdays): notes 164-165; review 166
+  25 Oct-31 Oct (5 weekdays): notes 167-168; review 169
+November 2027: monthly spread 170-171, 22 weekdays, 9 notes pages
+  01 Nov-07 Nov (5 weekdays): notes 172-173; review 174
+  08 Nov-14 Nov (5 weekdays): notes 175-176; review 177
+  15 Nov-21 Nov (5 weekdays): notes 178-179; review 180
+  22 Nov-28 Nov (5 weekdays): notes 181-182; review 183
+  29 Nov-30 Nov (2 weekdays): notes 184; review 185
+December 2027: monthly spread 186-187, 23 weekdays, 9 notes pages
+  01 Dec-05 Dec (3 weekdays): notes 188; review 189
+  06 Dec-12 Dec (5 weekdays): notes 190-191; review 192
+  13 Dec-19 Dec (5 weekdays): notes 193-194; review 195
+  20 Dec-26 Dec (5 weekdays): notes 196-197; review 198
+  27 Dec-31 Dec (5 weekdays): notes 199-200; review 201
+
+Unused pages: 202-206
+Public holidays and leave are not excluded.
+
+```
