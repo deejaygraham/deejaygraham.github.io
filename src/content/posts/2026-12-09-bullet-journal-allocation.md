@@ -15,247 +15,302 @@ was leaving too little space for weekly note taking. I relaxed this and only all
 month remains self-contained.
 
 ```python
-import argparse
 import calendar
-from datetime import date, timedelta
+import sys
+from datetime import date
+from itertools import groupby
 
 
-def months_from(year, month, count):
-    if year < 1 or not 1 <= month <= 12 or count < 1:
-        raise ValueError('Invalid starting date or duration')
+YEAR = 2027
+START_MONTH = 1  # January is 1, December is 12.
+MONTHS = 12
+LAST_PAGE = 206
+FIRST_CONTENT_PAGE = 12
+LEFT_PAGES_ARE_EVEN = True
+MIN_WEEKLY_PAGES = 1  # Applies to partial weeks too.
+FRONT_RESERVE_PAGES = 0  # Additional pages after the front matter.
+BACK_RESERVE_PAGES = 0
 
-    result = []
-
-    for offset in range(count):
-        y, m0 = divmod(year * 12 + month - 1 + offset, 12)
-        m = m0 + 1
-        if y > 9999:
-            raise ValueError('Year exceeds supported range')
-        last = date(y, m, calendar.monthrange(y, m)[1])
-        cursor = date(y, m, 1)
-        weeks = []
-        while cursor <= last:
-            end = min(cursor + timedelta(days=6 - cursor.weekday()), last)
-            days = sum((cursor + timedelta(days=i)).weekday() < 5 for i in range((end-cursor).days + 1))
-            if days:
-                weeks.append((cursor, end, days))
-            cursor = end + timedelta(days=1)
-        result.append((y, m, weeks))
-    return result
+MONTHLY_SPREAD_PAGES = 2
+BULLET_JOURNAL_FRONT_MATTER = (
+    ("Symbols", 2, 1),
+    ("Intentions", 3, 1),
+    ("Index", 4, 4),
+    ("Future log", 8, 4),
+)
 
 
-def apportion(total, weights):
-    if total < 0 or not weights or sum(weights) == 0:
-        raise ValueError('Cannot allocate available pages')
-
-    weight_sum = sum(weights)
-    allocated = [total * w // weight_sum for w in weights]
-    order = sorted(range(len(weights)), key=lambda i: (-(total * weights[i] % weight_sum), i))
-
-    for i in order[:total - sum(allocated)]:
-        allocated[i] += 1
-
-    return allocated
+def page_range(first: int, count: int) -> str:
+    if count == 1:
+        return f"p. {first}"
+    return f"pp. {first}-{first + count - 1}"
 
 
-def page_range(start, count):
-    return f'{start}-{start + count - 1}' if count > 1 else (str(start) if count else 'none')
+def weekly_sections(start: date, end: date) -> list[tuple[date, date]]:
+    first = start.toordinal()
+    last = end.toordinal()
+    sections = []
+    while first <= last:
+        section_start = date.fromordinal(first)
+        weekday = section_start.weekday()
+        if weekday > calendar.FRIDAY:
+            first += 7 - weekday
+            continue
+        days_in_month = calendar.monthrange(section_start.year, section_start.month)[1]
+        month_end = first + days_in_month - section_start.day
+        friday = first + calendar.FRIDAY - weekday
+        section_end = min(friday, month_end, last)
+        sections.append((section_start, date.fromordinal(section_end)))
+        first = section_end + 1
+    return sections
 
 
-def plan(total_pages, year=2027, month=1, duration=12):
-    months = months_from(year, month, duration)
-    weeks = [week for _, _, group in months for week in group]
-
-    mandatory = 2 * duration + len(weeks)
-    available = total_pages - 11
-    if available < mandatory:
-        raise ValueError(f'Need at least {11 + mandatory} pages for monthly spreads and weekly reviews')
-
-    notes_total = available - mandatory
-    minimum = 1 if notes_total >= len(weeks) else 0
-    extras = apportion(notes_total - minimum * len(weeks), [w[2] for w in weeks])
-    note_counts = [minimum + n for n in extras]
-
-    # A monthly spread must start on an even page. If a month would end on an
-    # odd page, add a blank alignment page *within* that month, paid for from
-    # the notes budget. Iterate because reducing a note page can change parity.
-    def build(counts):
-        cursor = 12
-        rows = []
-        wi = 0
-        for y, m, group in months:
-            assert cursor % 2 == 0
-            spread = (cursor, cursor + 1)
-            cursor += 2
-            detail = []
-            for start, end, weekdays in group:
-                n = counts[wi]
-                notes_start = cursor
-                cursor += n
-                review_page = cursor
-                cursor += 1
-                detail.append((start, end, weekdays, notes_start, n, review_page))
-                wi += 1
-            alignment = None
-            if cursor % 2:
-                alignment = cursor
-                cursor += 1
-            rows.append((y, m, spread, detail, alignment))
-        return rows, cursor
-
-    # Determine parity padding while preserving one review page per week.
-    # A month requires padding when its total notes + reviews is odd.
-    # Allocate at most one padding page per month, iteratively reserving it.
-    for _ in range(duration + 3):
-        rows, end = build(note_counts)
-        padding = sum(row[4] is not None for row in rows)
-        target_notes = available - mandatory - padding
-        if sum(note_counts) == target_notes:
-            break
-        if target_notes < 0:
-            raise ValueError('Not enough pages to maintain facing monthly spreads')
-        minimum = 1 if target_notes >= len(weeks) else 0
-        note_counts = [minimum + n for n in apportion(target_notes - minimum * len(weeks), [w[2] for w in weeks])]
-    else:
-        # Fallback: remove note pages until all content fits; any spare is unused.
-        while end - 1 > total_pages:
-            i = max(range(len(note_counts)), key=lambda j: note_counts[j])
-            if note_counts[i] == 0:
-                raise ValueError('Notebook too small')
-            note_counts[i] -= 1
-            rows, end = build(note_counts)
-
-    while end - 1 > total_pages:
-        i = max(range(len(note_counts)), key=lambda j: note_counts[j])
-        if note_counts[i] == 0:
-            raise ValueError('Notebook too small')
-        note_counts[i] -= 1
-        rows, end = build(note_counts)
-
-    return rows, end
+def distribute_pages(pages: int, weekday_counts: list[int]) -> list[int]:
+    """Divide a page budget in proportion to the number of weekdays."""
+    total_weekdays = sum(weekday_counts)
+    allocation = []
+    weekdays_elapsed = 0
+    previous_share = 0
+    for count in weekday_counts:
+        weekdays_elapsed += count
+        share = (weekdays_elapsed * pages + total_weekdays // 2) // total_weekdays
+        allocation.append(share - previous_share)
+        previous_share = share
+    return allocation
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pages', type=int, required=True, help='Last numbered page')
-    parser.add_argument('--year', type=int, default=2027)
-    parser.add_argument('--month', type=int, default=1)
-    parser.add_argument('--months', type=int, default=12)
-    args = parser.parse_args()
+def build_plan() -> str:
+    if MONTHS < 1 or MIN_WEEKLY_PAGES < 1:
+        raise ValueError("MONTHS and MIN_WEEKLY_PAGES must be at least 1.")
+    if not 1 <= FIRST_CONTENT_PAGE <= LAST_PAGE:
+        raise ValueError("FIRST_CONTENT_PAGE must be between 1 and LAST_PAGE.")
+    if FRONT_RESERVE_PAGES < 0 or BACK_RESERVE_PAGES < 0:
+        raise ValueError("Reserve page counts must be zero or greater.")
 
+    start = date(YEAR, START_MONTH, 1)
+    last_month_offset = start.month - 1 + MONTHS - 1
+    years, month_index = divmod(last_month_offset, 12)
+    year = start.year + years
+    if year > date.max.year:
+        raise ValueError("the last month must fall in year 9999 or earlier")
+    month = month_index + 1
+    end = date(year, month, calendar.monthrange(year, month)[1])
+
+    month_sections = [
+        list(sections)
+        for _, sections in groupby(weekly_sections(start, end), key=lambda section: section[0].month)
+    ]
+    section_count = sum(len(sections) for sections in month_sections)
+    month_section_lengths = [
+        [(last - first).days + 1 for first, last in sections] for sections in month_sections
+    ]
+
+    left_page_parity = 0 if LEFT_PAGES_ARE_EVEN else 1
+    opening_notes_pages = (FIRST_CONTENT_PAGE + FRONT_RESERVE_PAGES - left_page_parity) % 2
+    fixed_pages = FRONT_RESERVE_PAGES + BACK_RESERVE_PAGES + opening_notes_pages
+    month_minimums = [
+        MONTHLY_SPREAD_PAGES + len(sections) * MIN_WEEKLY_PAGES for sections in month_sections
+    ]
+    # Keep every following month's spread on a left-hand page.
+    for index in range(MONTHS - 1):
+        month_minimums[index] += month_minimums[index] % 2
+
+    content_pages = LAST_PAGE - FIRST_CONTENT_PAGE + 1
+    minimum_pages = fixed_pages + sum(month_minimums)
+    if content_pages < minimum_pages:
+        raise ValueError(
+            f"This plan needs at least {minimum_pages} content pages for {section_count} weekly sections "
+            "plus monthly spreads and any reserved pages. "
+            f"The journal is short by {minimum_pages - content_pages} pages."
+        )
+
+    extra_pairs, final_page = divmod(content_pages - minimum_pages, 2)
+    pairs_by_month = distribute_pages(extra_pairs, [sum(lengths) for lengths in month_section_lengths])
+    month_budgets = [minimum + 2 * pairs for minimum, pairs in zip(month_minimums, pairs_by_month)]
+    month_budgets[-1] += final_page
+
+    period = f"{start:%B %Y}"
+    if MONTHS > 1:
+        period += f" to {end:%B %Y}"
+    month_label = "month" if MONTHS == 1 else "months"
+    lines = [
+        f"Bullet journal | {period}",
+        f"{content_pages} content pages allocated ({page_range(FIRST_CONTENT_PAGE, content_pages)}) | "
+        f"{MONTHS} {month_label} | {section_count} weekly sections | 0 unallocated content pages",
+        "Monday through Friday only. Weekday ranges are split at month boundaries.",
+    ]
+    if all(first + count <= FIRST_CONTENT_PAGE for _, first, count in BULLET_JOURNAL_FRONT_MATTER):
+        lines += ["", "Front matter"]
+        for label, first, count in BULLET_JOURNAL_FRONT_MATTER:
+            lines.append(f"  {label:<24} {page_range(first, count)}")
+
+    page = FIRST_CONTENT_PAGE
+    if FRONT_RESERVE_PAGES:
+        lines += ["", f"Front reserve | {page_range(page, FRONT_RESERVE_PAGES)}"]
+        page += FRONT_RESERVE_PAGES
+    if opening_notes_pages:
+        lines += ["", f"Opening notes | {page_range(page, opening_notes_pages)}"]
+        page += opening_notes_pages
+
+    for sections, section_lengths, month_pages in zip(
+        month_sections, month_section_lengths, month_budgets
+    ):
+        month_start = sections[0][0].replace(day=1)
+        days_in_month = calendar.monthrange(month_start.year, month_start.month)[1]
+        lines += [
+            "",
+            f"{month_start:%B %Y} | {page_range(page, month_pages)} | {month_pages} pages",
+            f"  Starts {month_start:%A, %B} 1 | {days_in_month} calendar days",
+            f"  Monthly setup spread     {page_range(page, MONTHLY_SPREAD_PAGES)}",
+        ]
+        page += MONTHLY_SPREAD_PAGES
+        extra_pages = month_pages - MONTHLY_SPREAD_PAGES - len(sections) * MIN_WEEKLY_PAGES
+        for (first, last), extra in zip(sections, distribute_pages(extra_pages, section_lengths)):
+            count = MIN_WEEKLY_PAGES + extra
+            lines.append(f"  {first.isoformat()} to {last.isoformat()}  {page_range(page, count)}")
+            page += count
+
+    if BACK_RESERVE_PAGES:
+        lines += ["", f"Back reserve | {page_range(page, BACK_RESERVE_PAGES)}"]
+
+    return "\n".join(lines)
+
+
+def main() -> None:
+    if len(sys.argv) > 1:
+        raise SystemExit("Edit the settings at the top of bullet_journal.py and run it without arguments.")
     try:
-        rows, end = plan(args.pages, args.year, args.month, args.months)
+        plan = build_plan()
     except ValueError as error:
-        parser.error(str(error))
-
-    print(f'Notebook: 1-{args.pages}; setup: 1-11 (symbols 2, index 4-7, future log 8-11)')
-    print('Every week has one review page; monthly spreads start on even pages.\n')
-
-    for y, m, spread, weeks, alignment in rows:
-        print(f'{calendar.month_name[m]} {y}: monthly spread {spread[0]}-{spread[1]}, '
-              f'{sum(w[2] for w in weeks)} weekdays, {sum(w[4] for w in weeks)} notes pages')
-        for start, finish, weekdays, notes_start, notes_count, review_page in weeks:
-            print(f'  {start:%d %b}-{finish:%d %b} ({weekdays} weekdays): '
-                  f'notes {page_range(notes_start, notes_count)}; review {review_page}')
-        if alignment is not None:
-            print(f'  Alignment/extra notes: {alignment}')
-
-    print(f'\nUnused pages: {page_range(end, args.pages - end + 1)}')
-    print('Public holidays and leave are not excluded.')
+        raise SystemExit(str(error)) from None
+    print(plan)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
 
 ```
 
 Running this, I used the official bullet journal which contains 206 blank pages.
 
-```bash
-python bullet_journal_planner.py --pages 206 --year 2027 --month 1 --months 12
-```
-
 Sample output:
 
 ```bash
+Bullet journal | January 2027 to December 2027
+195 content pages allocated (pp. 12-206) | 12 months | 59 weekly sections | 0 unallocated content pages
+Monday through Friday only. Weekday ranges are split at month boundaries.
 
-Notebook: 1-206; setup: 1-11 (symbols 2, index 4-7, future log 8-11)
-Every week has one review page; monthly spreads start on even pages.
+Front matter
+  Symbols                  p. 2
+  Intentions               p. 3
+  Index                    pp. 4-7
+  Future log               pp. 8-11
 
-January 2027: monthly spread 12-13, 21 weekdays, 8 notes pages
-  01 Jan-03 Jan (1 weekdays): notes 14; review 15
-  04 Jan-10 Jan (5 weekdays): notes 16; review 17
-  11 Jan-17 Jan (5 weekdays): notes 18-19; review 20
-  18 Jan-24 Jan (5 weekdays): notes 21-22; review 23
-  25 Jan-31 Jan (5 weekdays): notes 24-25; review 26
-  Alignment/extra notes: 27
-February 2027: monthly spread 28-29, 20 weekdays, 8 notes pages
-  01 Feb-07 Feb (5 weekdays): notes 30-31; review 32
-  08 Feb-14 Feb (5 weekdays): notes 33-34; review 35
-  15 Feb-21 Feb (5 weekdays): notes 36-37; review 38
-  22 Feb-28 Feb (5 weekdays): notes 39-40; review 41
-March 2027: monthly spread 42-43, 23 weekdays, 9 notes pages
-  01 Mar-07 Mar (5 weekdays): notes 44-45; review 46
-  08 Mar-14 Mar (5 weekdays): notes 47-48; review 49
-  15 Mar-21 Mar (5 weekdays): notes 50-51; review 52
-  22 Mar-28 Mar (5 weekdays): notes 53-54; review 55
-  29 Mar-31 Mar (3 weekdays): notes 56; review 57
-April 2027: monthly spread 58-59, 22 weekdays, 9 notes pages
-  01 Apr-04 Apr (2 weekdays): notes 60; review 61
-  05 Apr-11 Apr (5 weekdays): notes 62-63; review 64
-  12 Apr-18 Apr (5 weekdays): notes 65-66; review 67
-  19 Apr-25 Apr (5 weekdays): notes 68-69; review 70
-  26 Apr-30 Apr (5 weekdays): notes 71-72; review 73
-May 2027: monthly spread 74-75, 21 weekdays, 9 notes pages
-  03 May-09 May (5 weekdays): notes 76-77; review 78
-  10 May-16 May (5 weekdays): notes 79-80; review 81
-  17 May-23 May (5 weekdays): notes 82-83; review 84
-  24 May-30 May (5 weekdays): notes 85-86; review 87
-  31 May-31 May (1 weekdays): notes 88; review 89
-June 2027: monthly spread 90-91, 22 weekdays, 9 notes pages
-  01 Jun-06 Jun (4 weekdays): notes 92-93; review 94
-  07 Jun-13 Jun (5 weekdays): notes 95-96; review 97
-  14 Jun-20 Jun (5 weekdays): notes 98-99; review 100
-  21 Jun-27 Jun (5 weekdays): notes 101-102; review 103
-  28 Jun-30 Jun (3 weekdays): notes 104; review 105
-July 2027: monthly spread 106-107, 22 weekdays, 9 notes pages
-  01 Jul-04 Jul (2 weekdays): notes 108; review 109
-  05 Jul-11 Jul (5 weekdays): notes 110-111; review 112
-  12 Jul-18 Jul (5 weekdays): notes 113-114; review 115
-  19 Jul-25 Jul (5 weekdays): notes 116-117; review 118
-  26 Jul-31 Jul (5 weekdays): notes 119-120; review 121
-August 2027: monthly spread 122-123, 22 weekdays, 9 notes pages
-  02 Aug-08 Aug (5 weekdays): notes 124-125; review 126
-  09 Aug-15 Aug (5 weekdays): notes 127-128; review 129
-  16 Aug-22 Aug (5 weekdays): notes 130-131; review 132
-  23 Aug-29 Aug (5 weekdays): notes 133-134; review 135
-  30 Aug-31 Aug (2 weekdays): notes 136; review 137
-September 2027: monthly spread 138-139, 22 weekdays, 9 notes pages
-  01 Sep-05 Sep (3 weekdays): notes 140; review 141
-  06 Sep-12 Sep (5 weekdays): notes 142-143; review 144
-  13 Sep-19 Sep (5 weekdays): notes 145-146; review 147
-  20 Sep-26 Sep (5 weekdays): notes 148-149; review 150
-  27 Sep-30 Sep (4 weekdays): notes 151-152; review 153
-October 2027: monthly spread 154-155, 21 weekdays, 9 notes pages
-  01 Oct-03 Oct (1 weekdays): notes 156; review 157
-  04 Oct-10 Oct (5 weekdays): notes 158-159; review 160
-  11 Oct-17 Oct (5 weekdays): notes 161-162; review 163
-  18 Oct-24 Oct (5 weekdays): notes 164-165; review 166
-  25 Oct-31 Oct (5 weekdays): notes 167-168; review 169
-November 2027: monthly spread 170-171, 22 weekdays, 9 notes pages
-  01 Nov-07 Nov (5 weekdays): notes 172-173; review 174
-  08 Nov-14 Nov (5 weekdays): notes 175-176; review 177
-  15 Nov-21 Nov (5 weekdays): notes 178-179; review 180
-  22 Nov-28 Nov (5 weekdays): notes 181-182; review 183
-  29 Nov-30 Nov (2 weekdays): notes 184; review 185
-December 2027: monthly spread 186-187, 23 weekdays, 9 notes pages
-  01 Dec-05 Dec (3 weekdays): notes 188; review 189
-  06 Dec-12 Dec (5 weekdays): notes 190-191; review 192
-  13 Dec-19 Dec (5 weekdays): notes 193-194; review 195
-  20 Dec-26 Dec (5 weekdays): notes 196-197; review 198
-  27 Dec-31 Dec (5 weekdays): notes 199-200; review 201
+January 2027 | pp. 12-27 | 16 pages
+  Starts Friday, January 1 | 31 calendar days
+  Monthly setup spread     pp. 12-13
+  2027-01-01 to 2027-01-01  p. 14
+  2027-01-04 to 2027-01-08  pp. 15-18
+  2027-01-11 to 2027-01-15  pp. 19-21
+  2027-01-18 to 2027-01-22  pp. 22-24
+  2027-01-25 to 2027-01-29  pp. 25-27
 
-Unused pages: 202-206
-Public holidays and leave are not excluded.
+February 2027 | pp. 28-41 | 14 pages
+  Starts Monday, February 1 | 28 calendar days
+  Monthly setup spread     pp. 28-29
+  2027-02-01 to 2027-02-05  pp. 30-32
+  2027-02-08 to 2027-02-12  pp. 33-35
+  2027-02-15 to 2027-02-19  pp. 36-38
+  2027-02-22 to 2027-02-26  pp. 39-41
+
+March 2027 | pp. 42-59 | 18 pages
+  Starts Monday, March 1 | 31 calendar days
+  Monthly setup spread     pp. 42-43
+  2027-03-01 to 2027-03-05  pp. 44-46
+  2027-03-08 to 2027-03-12  pp. 47-50
+  2027-03-15 to 2027-03-19  pp. 51-53
+  2027-03-22 to 2027-03-26  pp. 54-57
+  2027-03-29 to 2027-03-31  pp. 58-59
+
+April 2027 | pp. 60-75 | 16 pages
+  Starts Thursday, April 1 | 30 calendar days
+  Monthly setup spread     pp. 60-61
+  2027-04-01 to 2027-04-02  pp. 62-63
+  2027-04-05 to 2027-04-09  pp. 64-66
+  2027-04-12 to 2027-04-16  pp. 67-69
+  2027-04-19 to 2027-04-23  pp. 70-72
+  2027-04-26 to 2027-04-30  pp. 73-75
+
+May 2027 | pp. 76-91 | 16 pages
+  Starts Saturday, May 1 | 31 calendar days
+  Monthly setup spread     pp. 76-77
+  2027-05-03 to 2027-05-07  pp. 78-80
+  2027-05-10 to 2027-05-14  pp. 81-83
+  2027-05-17 to 2027-05-21  pp. 84-86
+  2027-05-24 to 2027-05-28  pp. 87-90
+  2027-05-31 to 2027-05-31  p. 91
+
+June 2027 | pp. 92-107 | 16 pages
+  Starts Tuesday, June 1 | 30 calendar days
+  Monthly setup spread     pp. 92-93
+  2027-06-01 to 2027-06-04  pp. 94-96
+  2027-06-07 to 2027-06-11  pp. 97-99
+  2027-06-14 to 2027-06-18  pp. 100-102
+  2027-06-21 to 2027-06-25  pp. 103-105
+  2027-06-28 to 2027-06-30  pp. 106-107
+
+July 2027 | pp. 108-125 | 18 pages
+  Starts Thursday, July 1 | 31 calendar days
+  Monthly setup spread     pp. 108-109
+  2027-07-01 to 2027-07-02  pp. 110-111
+  2027-07-05 to 2027-07-09  pp. 112-115
+  2027-07-12 to 2027-07-16  pp. 116-118
+  2027-07-19 to 2027-07-23  pp. 119-122
+  2027-07-26 to 2027-07-30  pp. 123-125
+
+August 2027 | pp. 126-141 | 16 pages
+  Starts Sunday, August 1 | 31 calendar days
+  Monthly setup spread     pp. 126-127
+  2027-08-02 to 2027-08-06  pp. 128-130
+  2027-08-09 to 2027-08-13  pp. 131-133
+  2027-08-16 to 2027-08-20  pp. 134-136
+  2027-08-23 to 2027-08-27  pp. 137-139
+  2027-08-30 to 2027-08-31  pp. 140-141
+
+September 2027 | pp. 142-157 | 16 pages
+  Starts Wednesday, September 1 | 30 calendar days
+  Monthly setup spread     pp. 142-143
+  2027-09-01 to 2027-09-03  pp. 144-145
+  2027-09-06 to 2027-09-10  pp. 146-148
+  2027-09-13 to 2027-09-17  pp. 149-151
+  2027-09-20 to 2027-09-24  pp. 152-154
+  2027-09-27 to 2027-09-30  pp. 155-157
+
+October 2027 | pp. 158-173 | 16 pages
+  Starts Friday, October 1 | 31 calendar days
+  Monthly setup spread     pp. 158-159
+  2027-10-01 to 2027-10-01  p. 160
+  2027-10-04 to 2027-10-08  pp. 161-164
+  2027-10-11 to 2027-10-15  pp. 165-167
+  2027-10-18 to 2027-10-22  pp. 168-170
+  2027-10-25 to 2027-10-29  pp. 171-173
+
+November 2027 | pp. 174-191 | 18 pages
+  Starts Monday, November 1 | 30 calendar days
+  Monthly setup spread     pp. 174-175
+  2027-11-01 to 2027-11-05  pp. 176-179
+  2027-11-08 to 2027-11-12  pp. 180-182
+  2027-11-15 to 2027-11-19  pp. 183-186
+  2027-11-22 to 2027-11-26  pp. 187-189
+  2027-11-29 to 2027-11-30  pp. 190-191
+
+December 2027 | pp. 192-206 | 15 pages
+  Starts Wednesday, December 1 | 31 calendar days
+  Monthly setup spread     pp. 192-193
+  2027-12-01 to 2027-12-03  pp. 194-195
+  2027-12-06 to 2027-12-10  pp. 196-198
+  2027-12-13 to 2027-12-17  pp. 199-201
+  2027-12-20 to 2027-12-24  pp. 202-203
+  2027-12-27 to 2027-12-31  pp. 204-206
 
 ```
