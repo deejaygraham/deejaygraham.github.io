@@ -314,3 +314,10 @@ December 2027 | pp. 192-206 | 15 pages
   2027-12-27 to 2027-12-31  pp. 204-206
 
 ```
+
+From this outputs, you might notice that some weeks have a three page allocation and some only have two, why is that?
+
+As I have it currently set up, and with the official bullet journal, there are 195 content pages minus 24 pages for monthly spreads leaves 171 pages for 59 weekly entries. Giving every entry three pages would take 177 pages, so the planner varies the allocation.
+
+It gives each entry one page first, then divides the remaining pages based on how many weekdays each entry covers. A short entry at a month boundary typically gets fewer pages. Even two full Monday–Friday weeks can get different allocations because each month has a whole-page budget that keeps the next monthly spread starting on a left-hand page. This might not be perfect but it's the experiment I'm going with for 2027.
+
